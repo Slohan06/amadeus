@@ -1,0 +1,935 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Navettes Amadeus — Démo (Usager · Chauffeur · Admin)</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+<style>
+  :root{ --brand:#5b7cfa; --brand-2:#7bdcf8; --ring:#a5b4fc; --ink:#0b1324; --bg-2:#f7f7fb; }
+  body{ background:var(--bg-2); color:var(--ink); font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto; }
+  .section{ background:#fff; border:1px solid #eaeaf1; border-radius:1rem; padding:1rem; }
+  .sh-card{ background:#fff; border:1px solid #eaeaf1; border-radius:1rem; padding:1rem; transition:transform .15s ease, box-shadow .15s ease; }
+  .sh-card:hover{ transform: translateY(-2px); box-shadow:0 8px 30px rgba(10,37,64,.12); }
+  .btn{ display:inline-flex; align-items:center; gap:.5rem; padding:.6rem .9rem; border-radius:.8rem; transition: all .2s ease; }
+  .btn-primary{ background:linear-gradient(135deg,var(--brand),var(--brand-2)); color:#fff; }
+  .btn-outline{ border:1px solid #e5e7eb; background:#fff; }
+  .btn-ghost{ background:transparent; border:1px solid rgba(255,255,255,.35); color:#fff; }
+  .field{ border:1px solid #e5e7eb; border-radius:.75rem; padding:.6rem .8rem; width:100%; }
+  .field:focus{ outline:none; box-shadow: 0 0 0 4px var(--ring); border-color: transparent; }
+  .badge{ font-size:.72rem; padding:.18rem .5rem; border-radius:999px; border:1px solid #e5e7eb; }
+  .badge-good{ background:#ecfeff; border-color:#a5f3fc; color:#155e75;}
+  .badge-warn{ background:#fffbeb; border-color:#fde68a; color:#92400e;}
+  .badge-danger{ background:#fef2f2; border-color:#fecaca; color:#7f1d1d;}
+  .tab-btn{padding:.5rem .8rem;border-radius:.6rem;border:1px solid #e5e7eb}
+  .tab-btn.active{background:#111827;color:#fff;border-color:#111827}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  header .hero-bg{background-color:#0b1220;}
+  .grid-col-3{display:grid;grid-template-columns:1fr 1fr auto;gap:.5rem}
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header class="relative overflow-hidden">
+  <div class="hero-bg absolute inset-0" style="background:
+    radial-gradient(1200px 500px at -10% -10%, #2d3953 0%, transparent 60%),
+    radial-gradient(900px 400px at 110% -10%, #1b2a6b 0%, transparent 60%),
+    linear-gradient(135deg, #0c1430 0%, #0b1220 100%);"></div>
+  <div class="relative max-w-6xl mx-auto px-4 py-6 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="h-9 w-9 rounded-xl" style="background:linear-gradient(135deg,var(--brand),var(--brand-2));"></div>
+      <div class="text-white">
+        <div class="font-semibold tracking-wide">Navettes Amadeus</div>
+        <div class="text-xs opacity-90">Réservation & gestion (démo hors-ligne)</div>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <span id="sessionInfo" class="text-white text-sm">Non connecté</span>
+      <button id="openLogin" class="btn btn-ghost">Se connecter</button>
+      <button id="logoutBtn" class="btn btn-ghost hidden">Se déconnecter</button>
+    </div>
+  </div>
+</header>
+
+<!-- TABS -->
+<nav class="max-w-6xl mx-auto p-4">
+  <div class="flex gap-2">
+    <button class="tab-btn active" data-tab="usager">Usager</button>
+    <button class="tab-btn" data-tab="chauffeur">Chauffeur</button>
+    <button class="tab-btn" data-tab="admin">Admin</button>
+  </div>
+  <div class="text-xs text-gray-500 mt-2">
+    Démo — Chauffeur: <b>chauffeur / Fastroad</b> (id <b>DRV001</b>) • Admin: <b>slohan / Fastroad</b>
+  </div>
+</nav>
+
+<!-- STORAGE WARNING -->
+<div id="storageWarning" class="max-w-6xl mx-auto p-4 hidden">
+  <div class="section border-amber-300 bg-amber-50">
+    <div class="text-sm font-medium text-amber-800">
+      ⚠️ Mode démo volatile : le stockage est bloqué (navigation privée / iFrame / cookies).
+    </div>
+    <div class="text-xs text-amber-700 mt-1">
+      Ouvre l’URL publique en .netlify.app dans un nouvel onglet, désactive la navigation privée,
+      ou utilise <b>Exporter/Importer JSON</b> dans l’onglet Admin.
+    </div>
+  </div>
+</div>
+
+<main class="max-w-6xl mx-auto p-4 space-y-6">
+
+  <!-- USAGER -->
+  <section id="tab-usager" class="space-y-4">
+    <section class="section">
+      <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
+        <div class="text-sm font-medium">Sélectionnez une date</div>
+        <div class="flex items-center gap-2">
+          <button id="prevDay" class="btn btn-outline text-sm">◀</button>
+          <input id="datePicker" type="date" class="field text-sm w-44"/>
+          <button id="nextDay" class="btn btn-outline text-sm">▶</button>
+        </div>
+      </div>
+      <div id="dateNav" class="flex gap-2 flex-wrap"></div>
+    </section>
+
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div class="section lg:col-span-2">
+        <div class="flex items-center justify-between mb-2">
+          <div class="font-medium">Trajets disponibles</div>
+          <div class="text-xs text-gray-500">Date: <span id="selDate"></span></div>
+        </div>
+        <div class="flex items-center gap-2 mb-3">
+          <label class="text-sm text-gray-600">Filtrer:</label>
+          <select id="statusFilter" class="field text-sm w-44">
+            <option value="ALL">Tous</option>
+            <option value="Complet">Complet</option>
+            <option value="LT5">&lt;5 places</option>
+            <option value="ENCOURS">En cours</option>
+          </select>
+        </div>
+        <div id="shuttleList" class="space-y-3"></div>
+      </div>
+
+      <div class="section">
+        <div class="font-medium mb-2">Carte (Montpellier)</div>
+        <div id="map" class="h-64 rounded-xl border flex items-center justify-center text-sm text-gray-500">Carte en cours…</div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="flex items-center justify-between">
+        <div class="font-medium">Mes prochaines réservations</div>
+        <button id="clearAll" class="text-xs underline">Tout effacer (local)</button>
+      </div>
+      <div id="myBookings" class="space-y-2 text-sm mt-2"></div>
+    </section>
+  </section>
+
+  <!-- CHAUFFEUR -->
+  <section id="tab-chauffeur" class="space-y-4 hidden">
+    <div class="section">
+      <div class="font-medium">Tableau Chauffeur — <span id="driverName">—</span></div>
+      <div class="text-sm text-gray-600">Vos lignes attribuées pour <span id="driverDate"></span>.</div>
+    </div>
+    <div class="section space-y-3">
+      <div class="flex items-center gap-2">
+        <div class="text-sm text-gray-600">Filtrer par ligne :</div>
+        <select id="driverLineFilter" class="field text-sm w-64"></select>
+      </div>
+      <div id="driverTrips" class="overflow-x-auto"></div>
+    </div>
+  </section>
+
+  <!-- ADMIN -->
+  <section id="tab-admin" class="space-y-4 hidden">
+    <div class="section">
+      <div class="font-medium">Tableau Admin — <span id="adminName">—</span></div>
+      <div class="text-sm text-gray-600">Gérez lignes, navettes (véhicules), chauffeurs & attributions. Historique, CSV, Sauvegarde JSON.</div>
+    </div>
+
+    <!-- GESTION LIGNES + NAVETTES + CHAUFFEURS -->
+    <div class="grid lg:grid-cols-3 gap-4">
+      <!-- LIGNES -->
+      <div class="section space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="font-medium">Lignes</div>
+          <button id="addLine" class="btn btn-primary text-sm">+ Ajouter</button>
+        </div>
+        <div id="linesList" class="space-y-2 text-sm"></div>
+      </div>
+
+      <!-- ÉDITEUR LIGNE -->
+      <div class="section space-y-3 lg:col-span-2">
+        <div class="font-medium">Édition ligne</div>
+        <div id="lineEditor" class="space-y-2 text-sm">
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="text-xs text-gray-500">ID</label><input id="lineId" class="field"/></div>
+            <div><label class="text-xs text-gray-500">Nom</label><input id="lineName" class="field"/></div>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div><label class="text-xs text-gray-500">Capacité (par navette)</label><input id="lineCapacity" type="number" class="field" value="30"/></div>
+            <div><label class="text-xs text-gray-500">Durée (min)</label><input id="lineDuration" type="number" class="field" value="20"/></div>
+            <div><label class="text-xs text-gray-500">Jours (Lun→Dim)</label>
+              <div id="daysGroup" class="grid grid-cols-7 gap-1 text-xs mt-1"></div>
+            </div>
+          </div>
+          <div><label class="text-xs text-gray-500">Arrêts (séparés par des virgules)</label>
+            <input id="lineStops" class="field" placeholder="Ex: Gare St-Roch, Antigone, Millénaire"/>
+          </div>
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <div class="text-sm font-medium">Plages horaires</div>
+              <button id="addWindow" class="btn btn-outline text-sm">+ Ajouter une plage</button>
+            </div>
+            <div id="windowsList" class="space-y-2"></div>
+          </div>
+
+          <!-- NAVETTES (véhicules) -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <div class="text-sm font-medium">Navettes (véhicules) de la ligne</div>
+              <button id="addVehicle" class="btn btn-outline text-sm">+ Ajouter une navette</button>
+            </div>
+            <div id="vehiclesList" class="space-y-2"></div>
+          </div>
+
+          <!-- ATTRIBUTIONS CHAUFFEURS -->
+          <div class="space-y-2">
+            <div class="text-sm font-medium">Chauffeurs assignés à la ligne</div>
+            <div class="flex items-center gap-2">
+              <select id="assignDriverSelect" class="field text-sm"></select>
+              <button id="assignDriverBtn" class="btn btn-outline text-sm">Assigner</button>
+            </div>
+            <div id="assignedDrivers" class="flex flex-wrap gap-2 mt-2"></div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button id="saveLine" class="btn btn-primary text-sm">Enregistrer</button>
+            <button id="deleteLine" class="btn btn-outline text-sm">Supprimer</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CHAUFFEURS (annuaire) -->
+    <div class="grid lg:grid-cols-2 gap-4">
+      <div class="section space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="font-medium">Chauffeurs</div>
+          <button id="addDriver" class="btn btn-primary text-sm">+ Ajouter</button>
+        </div>
+        <div id="driversList" class="space-y-2 text-sm"></div>
+      </div>
+
+      <!-- Historique / Export / Sauvegarde -->
+      <div class="section space-y-3">
+        <div class="font-medium">Historique / Exports</div>
+        <div class="flex items-end gap-3">
+          <div class="flex-1">
+            <label class="text-xs text-gray-500">Date (historique)</label>
+            <input id="adminDate" type="date" class="field text-sm"/>
+          </div>
+          <button id="loadHistory" class="btn btn-outline text-sm">Charger</button>
+          <button id="exportCsv" class="btn btn-outline text-sm">Export CSV</button>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="backupJson" class="btn btn-outline text-sm">Exporter JSON</button>
+          <label class="btn btn-outline text-sm cursor-pointer">
+            Importer JSON
+            <input id="restoreJson" type="file" accept="application/json" class="hidden"/>
+          </label>
+        </div>
+        <div id="adminHistory" class="overflow-x-auto text-sm"></div>
+      </div>
+    </div>
+
+    <!-- Semainier simple -->
+    <div class="section">
+      <div class="font-medium mb-2">Semainier (lecture locale)</div>
+      <div class="flex items-end gap-3 mb-3">
+        <input id="semainierDate" type="date" class="field text-sm"/>
+        <button id="loadSemainier" class="btn btn-outline text-sm">Charger</button>
+      </div>
+      <div id="semainierList" class="text-sm text-gray-600">Sélectionnez une date.</div>
+    </div>
+  </section>
+</main>
+
+<!-- Login Modal -->
+<div id="loginModal" class="fixed inset-0 bg-black/40 hidden items-center justify-center">
+  <div class="bg-white p-5 rounded-2xl w-[90%] max-w-md space-y-3">
+    <div class="font-semibold text-lg">Connexion</div>
+    <div class="text-sm text-gray-600">Démo — identifiants simulés (local).</div>
+    <div class="grid gap-2">
+      <label class="text-xs text-gray-500">Rôle</label>
+      <select id="loginRole" class="field">
+        <option value="usager">Usager</option>
+        <option value="chauffeur">Chauffeur</option>
+        <option value="admin">Admin</option>
+      </select>
+      <input id="loginUser" class="field" placeholder="Identifiant"/>
+      <input id="loginPass" type="password" class="field" placeholder="Mot de passe"/>
+    </div>
+    <div class="flex justify-end gap-2">
+      <button id="closeLogin" class="btn btn-outline">Annuler</button>
+      <button id="doLogin" class="btn btn-primary">Se connecter</button>
+    </div>
+    <div class="text-xs text-gray-500">Chauffeur: chauffeur/Fastroad (id DRV001) • Admin: slohan/Fastroad</div>
+  </div>
+</div>
+
+<!-- Modal Nom/Prénom -->
+<div id="nameModal" class="fixed inset-0 bg-black/40 hidden items-center justify-center">
+  <div class="bg-white p-5 rounded-2xl w-[90%] max-w-md space-y-3">
+    <div class="font-semibold text-lg">Vos informations</div>
+    <div class="text-sm text-gray-600">Entrez Nom & Prénom pour confirmer la réservation.</div>
+    <div class="grid grid-cols-2 gap-2">
+      <input id="firstName" class="field" placeholder="Prénom"/>
+      <input id="lastName" class="field" placeholder="Nom"/>
+    </div>
+    <div class="flex justify-end gap-2">
+      <button id="cancelName" class="btn btn-outline">Annuler</button>
+      <button id="confirmName" class="btn btn-primary">Confirmer</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 px-4 py-2 bg-black text-white rounded-full opacity-0 pointer-events-none transition">—</div>
+
+<script>
+/* ===== Comptes démo ===== */
+const ACCOUNTS = {
+  chauffeurs: { "chauffeur": { password: "Fastroad", name: "Chauffeur Démo", id: "DRV001" } },
+  admins:     { "slohan":    { password: "Fastroad", name: "Slohan (Admin)" } }
+};
+const SESSION_KEY = "demo_session_v4";
+const CFG_KEY = "demo_shuttle_config_v2";
+const LS_BOOKINGS_KEY = "demo_bookings_v2";
+const DRIVERS_KEY = "demo_drivers_v1"; // annuaire chauffeurs
+
+/* ===== Config par défaut ===== */
+const DEFAULT_CONFIG = {
+  lines: [{
+    id:"L-MTP-CENTRE",
+    name:"Montpellier Centre ↔ Millénaire",
+    capacity:30,
+    durationMin:20,
+    days:[1,2,3,4,5],
+    serviceWindows:[{start:"08:00",end:"11:00",everyMin:30},{start:"16:00",end:"20:00",everyMin:30}],
+    stops:["Gare St-Roch","Comédie","Antigone","Millénaire"],
+    vehicles:[{id:"BUS-01", name:"Navette 01", plate:"AB-123-CD"}],
+    assignedDriverIds:["DRV001"]
+  }]
+};
+/* Chauffeurs démo par défaut */
+const DEFAULT_DRIVERS = [
+  {id:"DRV001", name:"Chauffeur Démo"},
+  {id:"DRV002", name:"Chauffeur 2"}
+];
+
+/* ===== Utils ===== */
+function todayISO(offset=0){const d=new Date();d.setDate(d.getDate()+offset);d.setHours(0,0,0,0);return d.toISOString().slice(0,10)}
+function timeToMinutes(t){const [h,m]=t.split(":").map(Number);return h*60+m}
+function minutesToTime(min){return String(Math.floor(min/60)).padStart(2,"0")+":"+String(min%60).padStart(2,"0")}
+function dayOfWeekISO(dateISO){const d=new Date(dateISO+"T00:00:00");const js=d.getDay();return js===0?7:js}
+function slotIdOf({dateISO,lineId,from,to,time,vehicleId}){return `${dateISO}_${lineId}_${vehicleId||'V'}_${from}_${to}_${time}`.replace(/\s+/g,'-')}
+function toast(msg){const el=document.getElementById("toast");el.textContent=msg;el.classList.remove("opacity-0","pointer-events-none");setTimeout(()=>el.classList.add("opacity-0","pointer-events-none"),1600);}
+
+/* Temps réel */
+function nowInLocal(){ return new Date(); }
+function slotToDate(it){ return new Date(`${it.dateISO}T${it.time}:00`); }
+function isSlotPast(it){ const now=nowInLocal(); const slot=slotToDate(it); return slot.getTime() <= now.getTime(); }
+
+/* ===== Storage + alerte ===== */
+const Storage = (function(){
+  let storageOK = true;
+  try{ const T="__t__"; localStorage.setItem(T,"1"); localStorage.removeItem(T); }catch(e){ storageOK=false; }
+  function showWarningIfNeeded(){ const el=document.getElementById("storageWarning"); if(el) el.classList.toggle("hidden", storageOK); }
+
+  let memCfg = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+  let memBks = [];
+  let memDrv = DEFAULT_DRIVERS.slice();
+
+  function loadCfg(){ showWarningIfNeeded(); try{ return JSON.parse(localStorage.getItem(CFG_KEY)) || DEFAULT_CONFIG; }catch(e){ return memCfg; } }
+  function saveCfg(cfg){ showWarningIfNeeded(); try{ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }catch(e){ memCfg = JSON.parse(JSON.stringify(cfg)); } }
+
+  function readBookings(){ showWarningIfNeeded(); try{ return JSON.parse(localStorage.getItem(LS_BOOKINGS_KEY)||"[]"); }catch(e){ return memBks; } }
+  function writeBookings(arr){ showWarningIfNeeded(); try{ localStorage.setItem(LS_BOOKINGS_KEY, JSON.stringify(arr)); }catch(e){ memBks = arr.slice(); } }
+
+  function readDrivers(){ showWarningIfNeeded(); try{ return JSON.parse(localStorage.getItem(DRIVERS_KEY)||"null") || DEFAULT_DRIVERS; }catch(e){ return memDrv; } }
+  function writeDrivers(arr){ showWarningIfNeeded(); try{ localStorage.setItem(DRIVERS_KEY, JSON.stringify(arr)); }catch(e){ memDrv = arr.slice(); } }
+
+  return { loadCfg, saveCfg, readBookings, writeBookings, readDrivers, writeDrivers };
+})();
+
+/* ===== Session / Login ===== */
+function getSession(){ try{ return JSON.parse(localStorage.getItem(SESSION_KEY)||"null"); }catch(e){ return null; } }
+function setSession(s){ localStorage.setItem(SESSION_KEY, JSON.stringify(s||null)); }
+function clearSession(){ localStorage.removeItem(SESSION_KEY); }
+function showLogin(open=true){const m=document.getElementById("loginModal");m.classList.toggle("hidden",!open);m.classList.toggle("flex",open);}
+document.getElementById("openLogin").onclick=()=>showLogin(true);
+document.getElementById("closeLogin").onclick=()=>showLogin(false);
+document.getElementById("doLogin").onclick=()=>{
+  const role=document.getElementById("loginRole").value;
+  const user=(document.getElementById("loginUser").value||"").trim();
+  const pass=(document.getElementById("loginPass").value||"").trim();
+  if(role==="usager"){ setSession({role:"usager", user:user||"usager", name:user||"Usager"}); showLogin(false); applySessionUI(); toast("Connecté (usager)"); return; }
+  if(role==="chauffeur"){
+    const acc=ACCOUNTS.chauffeurs[user]; if(!acc||acc.password!==pass){ toast("Identifiants chauffeur invalides"); return; }
+    setSession({role:"chauffeur", user, name:acc.name, id:acc.id}); showLogin(false); applySessionUI(); toast("Connecté (chauffeur)"); return;
+  }
+  if(role==="admin"){
+    const acc=ACCOUNTS.admins[user]; if(!acc||acc.password!==pass){ toast("Identifiants admin invalides"); return; }
+    setSession({role:"admin", user, name:acc.name}); showLogin(false); applySessionUI(); toast("Connecté (admin)"); return;
+  }
+};
+document.getElementById("logoutBtn").onclick=()=>{ clearSession(); applySessionUI(); toast("Déconnecté"); };
+
+/* ===== Tabs (admin peut voir chauffeur) ===== */
+function applySessionUI(){
+  const s=getSession(); const info=document.getElementById("sessionInfo"); const logout=document.getElementById("logoutBtn");
+  document.querySelectorAll(".tab-btn").forEach(b=>b.classList.remove("active"));
+  if(!s){ info.textContent="Non connecté"; logout.classList.add("hidden"); showTab("usager"); document.querySelector('[data-tab="usager"]').classList.add("active"); lockTabsForRole(null); return; }
+  info.textContent=`Connecté : ${s.name} (${s.role})`; logout.classList.remove("hidden"); lockTabsForRole(s.role);
+
+  if(s.role==="chauffeur"){
+    document.getElementById("driverName").textContent=s.name;
+    document.getElementById("driverDate").textContent=new Date(todayISO()).toLocaleDateString("fr-FR");
+    populateDriverFilters(); renderDriverTrips();
+    showTab("chauffeur"); document.querySelector('[data-tab="chauffeur"]').classList.add("active");
+  } else if(s.role==="admin"){
+    document.getElementById("adminName").textContent=s.name;
+    renderLinesList(); loadLineIntoEditor(Storage.loadCfg().lines[0]?.id);
+    renderDriversList(); populateAssignDriverSelect();
+    const d=todayISO(); document.getElementById("adminDate").value=d; renderAdminHistory(d);
+    showTab("admin"); document.querySelector('[data-tab="admin"]').classList.add("active");
+  } else {
+    showTab("usager"); document.querySelector('[data-tab="usager"]').classList.add("active");
+  }
+}
+function lockTabsForRole(role){
+  document.getElementById("tab-usager").classList.remove("hidden");
+  document.getElementById("tab-chauffeur").classList.toggle("hidden", !(role==="chauffeur" || role==="admin"));
+  document.getElementById("tab-admin").classList.toggle("hidden", role!=="admin");
+}
+document.querySelectorAll(".tab-btn").forEach(btn=>{
+  btn.addEventListener("click", ()=>{
+    const s=getSession(); const tab=btn.getAttribute("data-tab");
+    if(tab==="chauffeur" && !(s && (s.role==="chauffeur"||s.role==="admin"))){ toast("Réservé aux chauffeurs/admins"); return; }
+    if(tab==="admin" && (!s || s.role!=="admin")){ toast("Réservé aux admins"); return; }
+    document.querySelectorAll(".tab-btn").forEach(b=>b.classList.remove("active"));
+    btn.classList.add("active"); showTab(tab);
+    if(tab==="chauffeur"){ populateDriverFilters(); renderDriverTrips(); }
+  });
+});
+function showTab(tab){
+  document.getElementById("tab-usager").classList.toggle("hidden", tab!=="usager");
+  document.getElementById("tab-chauffeur").classList.toggle("hidden", tab!=="chauffeur");
+  document.getElementById("tab-admin").classList.toggle("hidden", tab!=="admin");
+}
+
+/* ===== Données ===== */
+function getConfig(){ return Storage.loadCfg(); }
+function saveConfig(cfg){ Storage.saveCfg(cfg); }
+function readBookings(){ return Storage.readBookings(); }
+function writeBookings(arr){ Storage.writeBookings(arr); }
+function readDrivers(){ return Storage.readDrivers(); }
+function writeDrivers(arr){ Storage.writeDrivers(arr); }
+
+/* Génération créneaux : 1 créneau par navette (véhicule) et par tronçon entre deux arrêts */
+function getShuttlesForDate(dateISO, linesFilter=null){
+  const cfg=getConfig(); const dow=dayOfWeekISO(dateISO); const out=[];
+  const lines = linesFilter ? cfg.lines.filter(l=>linesFilter.includes(l.id)) : cfg.lines;
+  for(const line of lines){
+    if(!line.days.includes(dow)) continue;
+    const vehicles = Array.isArray(line.vehicles)&&line.vehicles.length? line.vehicles : [{id:"VIRT", name:"Navette"}];
+    for(const win of (line.serviceWindows||[])){
+      const startM=timeToMinutes(win.start), endM=timeToMinutes(win.end);
+      for(let m=startM; m<=endM; m+=(win.everyMin||30)){
+        const time=minutesToTime(m);
+        for(let i=0;i<line.stops.length-1;i++){
+          const from=line.stops[i], to=line.stops[i+1];
+          for(const v of vehicles){
+            out.push({dateISO, lineId:line.id, lineName:line.name, from, to, time, capacity:line.capacity, durationMin:line.durationMin, vehicleId:v.id, vehicleName:v.name});
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+function countForSlot(slotId){ return readBookings().filter(b=>b.slotId===slotId).length; }
+
+/* ===== USAGER ===== */
+let SELECTED_DATE = todayISO(); // arrive directement sur aujourd’hui
+function setSelectedDate(iso){ SELECTED_DATE=iso; document.getElementById("datePicker").value=iso; renderDateNav(); renderShuttles(); renderMyBookings(); }
+function renderDateNav(){
+  const bar=document.getElementById("dateNav"); bar.innerHTML="";
+  for(let i=0;i<7;i++){
+    const dISO=todayISO(i);
+    const btn=document.createElement("button");
+    btn.className="px-3 py-2 border rounded-lg "+(dISO===SELECTED_DATE?"bg-black text-white":"bg-white");
+    btn.textContent=new Date(dISO).toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"});
+    btn.onclick=()=> setSelectedDate(dISO);
+    bar.appendChild(btn);
+  }
+  document.getElementById("selDate").textContent=new Date(SELECTED_DATE).toLocaleDateString('fr-FR');
+}
+function renderShuttles(){
+  const wrap=document.getElementById("shuttleList"); wrap.innerHTML="";
+  const items=getShuttlesForDate(SELECTED_DATE);
+  const filter=document.getElementById("statusFilter").value;
+
+  for (const it of items) {
+    const id = slotIdOf(it);
+    const reserved = countForSlot(id);
+    const left = it.capacity - reserved;
+    const past = isSlotPast(it);
+
+    let status = "ENCOURS";
+    if (left <= 0) status = "Complet";
+    else if (left < 5) status = "LT5";
+    if (past) status = "Expiré";
+
+    if (filter !== "ALL") {
+      if (filter === "Complet" && status !== "Complet") continue;
+      if (filter === "LT5" && status !== "LT5") continue;
+      if (filter === "ENCOURS" && status !== "ENCOURS") continue;
+    }
+
+    const card = document.createElement("div");
+    card.className = "sh-card flex items-center justify-between gap-4";
+    card.innerHTML = `
+      <div class="min-w-0">
+        <div class="text-xs text-gray-500 flex items-center gap-2">
+          <span class="font-medium text-gray-700">${it.lineName}</span>
+          <span class="badge">${it.durationMin} min</span>
+          <span class="badge">🚌 ${it.vehicleName}</span>
+        </div>
+        <div class="mt-1 font-semibold truncate">${it.from} → ${it.to}</div>
+        <div class="mt-1 text-xs text-gray-500">
+          <span class="font-mono px-1.5 py-0.5 rounded bg-gray-50 border">${it.time}</span>
+          <span class="ml-2">Capacité: ${it.capacity}</span>
+          • Réservés: <span class="font-semibold">${reserved}</span>
+          • Restant: ${Math.max(0, left)}
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="badge ${
+          status === "Complet" ? "badge-danger"
+          : status === "LT5" ? "badge-warn"
+          : status === "Expiré" ? "badge-danger"
+          : "badge-good"
+        }">${status === "LT5" ? "&lt;5 places" : status}</span>
+        <button class="btn btn-primary reserve" ${(left <= 0 || past) ? "disabled" : ""}>Réserver</button>
+      </div>`;
+
+    card.querySelector(".reserve").onclick = () => {
+      if (past) { toast("Ce créneau est déjà passé."); return; }
+      if (left <= 0) { toast("Ce créneau est complet."); return; }
+      openNameModal(it, id);
+    };
+
+    wrap.appendChild(card);
+  }
+}
+
+/* Modal Nom/Prénom */
+let PENDING_BOOKING=null, PENDING_SLOT=null;
+function openNameModal(it, id){
+  PENDING_BOOKING=it; PENDING_SLOT=id;
+  document.getElementById("firstName").value=localStorage.getItem("demo_firstname")||"";
+  document.getElementById("lastName").value=localStorage.getItem("demo_lastname")||"";
+  const m=document.getElementById("nameModal"); m.classList.remove("hidden"); m.classList.add("flex");
+}
+document.getElementById("cancelName").onclick=()=>{ const m=document.getElementById("nameModal"); m.classList.add("hidden"); m.classList.remove("flex"); PENDING_BOOKING=null; PENDING_SLOT=null; };
+document.getElementById("confirmName").onclick=()=>{
+  const fn=(document.getElementById("firstName").value||"").trim();
+  const ln=(document.getElementById("lastName").value||"").trim();
+  if(fn.length<2||ln.length<2){ toast("Nom et Prénom requis (min 2 caractères)."); return; }
+  if (!PENDING_BOOKING || !PENDING_SLOT) { toast("Créneau inconnu."); return; }
+  if (isSlotPast(PENDING_BOOKING)) { toast("Ce créneau est déjà passé."); renderShuttles(); return; }
+  const currentCount = countForSlot(PENDING_SLOT);
+  if (currentCount >= PENDING_BOOKING.capacity) { toast("Ce créneau est complet."); renderShuttles(); return; }
+
+  localStorage.setItem("demo_firstname", fn);
+  localStorage.setItem("demo_lastname", ln);
+
+  const all=readBookings();
+  if(all.some(b=>b.slotId===PENDING_SLOT && b.userName===`${fn} ${ln}`)){ toast("Déjà réservé."); return; }
+
+  const id=cryptoId();
+  all.push({ id, slotId:PENDING_SLOT, userName:`${fn} ${ln}`, ...PENDING_BOOKING, createdAt: Date.now() });
+  writeBookings(all);
+
+  toast("Réservation confirmée ✅");
+  document.getElementById("nameModal").classList.add("hidden");
+  document.getElementById("nameModal").classList.remove("flex");
+  PENDING_BOOKING=null; PENDING_SLOT=null;
+  renderShuttles(); renderMyBookings();
+  const s=getSession(); if(s?.role==="chauffeur"||s?.role==="admin") renderDriverTrips();
+};
+function cryptoId(){ if (window.crypto?.getRandomValues){ const a=new Uint8Array(8); crypto.getRandomValues(a); return Array.from(a,b=>b.toString(16).padStart(2,'0')).join(''); } return Math.random().toString(16).slice(2); }
+
+function renderMyBookings(){
+  const box=document.getElementById("myBookings");
+  const fn=localStorage.getItem("demo_firstname")||""; const ln=localStorage.getItem("demo_lastname")||"";
+  if(!fn||!ln){ box.innerHTML='<div class="sh-card text-sm text-gray-600"><div class="font-medium text-gray-800 mb-1">Aucune réservation</div>Cliquez sur <span class="badge badge-good">Réserver</span> pour ajouter un trajet.</div>'; return; }
+  const full=`${fn} ${ln}`;
+  const mine=readBookings().filter(b=>b.userName===full).sort((a,b)=> a.dateISO.localeCompare(b.dateISO) || a.time.localeCompare(b.time));
+  if(mine.length===0){ box.innerHTML='<div class="sh-card text-sm text-gray-600"><div class="font-medium text-gray-800 mb-1">Aucune réservation</div>Cliquez sur <span class="badge badge-good">Réserver</span> pour ajouter un trajet.</div>'; return; }
+  box.innerHTML="";
+  for(const b of mine){
+    const row=document.createElement("div");
+    row.className="p-3 border rounded-lg flex items-center justify-between bg-white";
+    row.innerHTML=`<div><div class="text-sm">${b.dateISO} • <span class="font-mono">${b.time}</span></div><div class="font-medium">${b.from} → ${b.to} • ${b.lineName} • 🚌 ${b.vehicleName||'Navette'}</div></div><button class="px-3 py-2 rounded-lg border">Annuler</button>`;
+    row.querySelector("button").onclick=()=>{ writeBookings(readBookings().filter(x=>x.id!==b.id)); toast("Réservation annulée 🗑️"); renderShuttles(); renderMyBookings(); const s=getSession(); if(s?.role==="chauffeur"||s?.role==="admin") renderDriverTrips(); };
+    box.appendChild(row);
+  }
+}
+
+/* Carte Montpellier */
+function initMapSafe(){
+  const mapBox=document.getElementById("map");
+  try{
+    if(typeof L==="undefined"){ mapBox.textContent="Carte désactivée (hors connexion)."; return; }
+    const map=L.map('map').setView([43.611,3.876],13); // Montpellier
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+    L.marker([43.611,3.876]).addTo(map).bindPopup("Montpellier — zone de service (démo)");
+  }catch(e){ mapBox.textContent="Carte désactivée."; }
+}
+
+/* ===== Chauffeur (filtré sur ses lignes attribuées) ===== */
+function populateDriverFilters(){
+  const s=getSession(); const sel=document.getElementById("driverLineFilter"); if(!sel) return;
+  sel.innerHTML="";
+  const cfg=getConfig(); let myLines=[];
+  if(s.role==="chauffeur"){
+    myLines = cfg.lines.filter(l=> (l.assignedDriverIds||[]).includes(s.id));
+  } else if(s.role==="admin"){
+    myLines = cfg.lines; // admin peut tout voir
+  }
+  const optAll=document.createElement("option"); optAll.value="ALL"; optAll.textContent="Toutes mes lignes"; sel.appendChild(optAll);
+  for(const l of myLines){ const o=document.createElement("option"); o.value=l.id; o.textContent=`${l.name} (${l.id})`; sel.appendChild(o); }
+  sel.onchange=renderDriverTrips;
+}
+function renderDriverTrips(){
+  const s=getSession(); const box=document.getElementById("driverTrips"); if(!box) return; box.innerHTML="";
+  if(!s || (s.role!=="chauffeur" && s.role!=="admin")){ box.textContent="Accès réservé."; return; }
+  const cfg=getConfig();
+  const myLineIds = s.role==="chauffeur" ? cfg.lines.filter(l=>(l.assignedDriverIds||[]).includes(s.id)).map(l=>l.id) : cfg.lines.map(l=>l.id);
+  const filterVal = document.getElementById("driverLineFilter").value || "ALL";
+  const lineFilter = filterVal==="ALL" ? myLineIds : myLineIds.filter(id=>id===filterVal);
+
+  const dISO=todayISO();
+  const items=getShuttlesForDate(dISO, lineFilter).map(it=>({ ...it, slotId: slotIdOf(it) }));
+  if(items.length===0){ box.textContent="Aucune course aujourd’hui."; return; }
+  const rows=items.map(it=>{
+    const booked=countForSlot(it.slotId); const left=Math.max(0,it.capacity-booked);
+    const status= isSlotPast(it) ? "Expiré" : (booked>=it.capacity ? "Complet" : (left<5 ? "<5 places" : "En cours"));
+    return `<tr class="border-b">
+      <td class="py-2 font-mono">${it.time}</td>
+      <td>${it.from}</td><td>${it.to}</td>
+      <td>${it.lineName}</td>
+      <td>🚌 ${it.vehicleName||'-'}</td>
+      <td class="text-center">${booked}/${it.capacity}</td>
+      <td class="text-center">${status}</td>
+    </tr>`;
+  }).join("");
+  box.innerHTML=`<table class="w-full text-sm">
+    <thead><tr class="text-left border-b font-medium">
+      <th>Heure</th><th>Départ</th><th>Arrivée</th><th>Ligne</th><th>Navette</th><th class="text-center">Réservés</th><th class="text-center">Statut</th>
+    </tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+/* ===== Admin : Lignes ===== */
+function renderLinesList(){
+  const box=document.getElementById("linesList"); box.innerHTML="";
+  const cfg=getConfig();
+  if(cfg.lines.length===0){ box.innerHTML='<div class="text-gray-500">Aucune ligne. Cliquez “+ Ajouter”.</div>'; return; }
+  cfg.lines.forEach(line=>{
+    const row=document.createElement("div"); row.className="p-2 border rounded flex items-center justify-between";
+    row.innerHTML=`<div>
+        <div class="font-medium">${line.name}</div>
+        <div class="text-xs text-gray-500">${line.id} • Navettes: ${line.vehicles?.length||0} • Chauffeurs: ${(line.assignedDriverIds||[]).length}</div>
+      </div>
+      <button class="btn btn-outline text-sm">Éditer</button>`;
+    row.querySelector("button").onclick=()=>loadLineIntoEditor(line.id);
+    box.appendChild(row);
+  });
+}
+document.getElementById("addLine").onclick=()=>{
+  const cfg=getConfig();
+  const newId="L-"+Math.random().toString(36).slice(2,6).toUpperCase();
+  cfg.lines.push({ id:newId, name:"Nouvelle ligne", capacity:20, durationMin:15, days:[1,2,3,4,5], serviceWindows:[{start:"08:00",end:"10:00",everyMin:30}], stops:["A","B"], vehicles:[], assignedDriverIds:[] });
+  saveConfig(cfg); renderLinesList(); loadLineIntoEditor(newId); toast("Ligne ajoutée");
+};
+
+function renderDaysCheckboxes(days){
+  const labels=["Lun","Mar","Mer","Jeu","Ven","Sam","Dim"];
+  const wrap=document.getElementById("daysGroup"); wrap.innerHTML="";
+  for(let i=1;i<=7;i++){
+    const chk=document.createElement("label");
+    chk.className="flex items-center gap-1 justify-center border rounded-md py-1 px-1";
+    chk.innerHTML=`<input type="checkbox" class="day-cb" data-day="${i}" ${days.includes(i)?'checked':''}/> ${labels[i-1]}`;
+    wrap.appendChild(chk);
+  }
+}
+function collectDaysFromUI(){
+  return [...document.querySelectorAll(".day-cb:checked")].map(el=>parseInt(el.getAttribute("data-day"),10)).sort((a,b)=>a-b);
+}
+function windowRow(w){
+  const row=document.createElement("div"); row.className="grid grid-cols-3 gap-2 items-end";
+  row.innerHTML=`
+    <div><label class="text-xs text-gray-500">Début</label><input class="field win-start" value="${w.start||'08:00'}"/></div>
+    <div><label class="text-xs text-gray-500">Fin</label><input class="field win-end" value="${w.end||'09:00'}"/></div>
+    <div class="flex items-end gap-2">
+      <div class="flex-1">
+        <label class="text-xs text-gray-500">Toutes les (min)</label>
+        <input class="field win-every" type="number" value="${w.everyMin||30}"/>
+      </div>
+      <button class="btn btn-outline win-del">Supprimer</button>
+    </div>`;
+  row.querySelector(".win-del").onclick=()=> row.remove();
+  return row;
+}
+function renderWindowsList(wins){
+  const list=document.getElementById("windowsList"); list.innerHTML="";
+  (wins||[]).forEach(w=>list.appendChild(windowRow(w)));
+}
+function collectWindowsFromUI(){
+  return [...document.querySelectorAll("#windowsList > div")].map(n=>({
+    start: n.querySelector(".win-start").value || "08:00",
+    end: n.querySelector(".win-end").value || "09:00",
+    everyMin: parseInt(n.querySelector(".win-every").value||"30",10)
+  }));
+}
+
+/* Navettes (véhicules) */
+function vehicleRow(v){
+  const div=document.createElement("div"); div.className="grid-col-3";
+  div.innerHTML=`
+    <input class="field veh-id" placeholder="ID" value="${v.id||''}"/>
+    <input class="field veh-name" placeholder="Nom/Immat." value="${v.name||v.plate||''}"/>
+    <button class="btn btn-outline veh-del">Supprimer</button>`;
+  div.querySelector(".veh-del").onclick=()=> div.remove();
+  return div;
+}
+function renderVehiclesList(vehicles){
+  const list=document.getElementById("vehiclesList"); list.innerHTML="";
+  (vehicles||[]).forEach(v=> list.appendChild(vehicleRow(v)));
+}
+function collectVehiclesFromUI(){
+  return [...document.querySelectorAll("#vehiclesList > div")].map(n=>({
+    id: (n.querySelector(".veh-id").value||"").trim() || ("BUS-"+Math.random().toString(36).slice(2,5).toUpperCase()),
+    name: (n.querySelector(".veh-name").value||"Navette").trim()
+  }));
+}
+
+/* Assign chauffeurs à la ligne */
+function populateAssignDriverSelect(){
+  const sel=document.getElementById("assignDriverSelect"); if(!sel) return;
+  sel.innerHTML="";
+  const drivers=readDrivers();
+  drivers.forEach(d=>{ const o=document.createElement("option"); o.value=d.id; o.textContent=`${d.name} (${d.id})`; sel.appendChild(o); });
+}
+function renderAssignedDrivers(line){
+  const box=document.getElementById("assignedDrivers"); box.innerHTML="";
+  const drivers=readDrivers();
+  (line.assignedDriverIds||[]).forEach(id=>{
+    const d=drivers.find(x=>x.id===id);
+    const chip=document.createElement("div"); chip.className="px-2 py-1 border rounded-full text-xs flex items-center gap-2";
+    chip.innerHTML=`${d?d.name:id} <button class="underline text-red-600 remove">retirer</button>`;
+    chip.querySelector(".remove").onclick=()=>{
+      line.assignedDriverIds = (line.assignedDriverIds||[]).filter(x=>x!==id);
+      saveLineFromEditor(line.id, true);
+      loadLineIntoEditor(line.id);
+    };
+    box.appendChild(chip);
+  });
+}
+document.getElementById("assignDriverBtn").onclick=()=>{
+  const id=document.getElementById("lineId").value.trim(); if(!id) return;
+  const cfg=getConfig(); const line=cfg.lines.find(l=>l.id===id); if(!line) return;
+  const sel=document.getElementById("assignDriverSelect"); const drvId=sel.value;
+  line.assignedDriverIds = Array.from(new Set([...(line.assignedDriverIds||[]), drvId]));
+  saveConfig(cfg); loadLineIntoEditor(id); toast("Chauffeur assigné ✅");
+};
+
+function loadLineIntoEditor(id){
+  const cfg=getConfig();
+  const line=cfg.lines.find(l=>l.id===id) || cfg.lines[0];
+  if(!line){ document.getElementById("lineEditor").innerHTML='<div class="text-gray-500">Aucune ligne à éditer.</div>'; return; }
+  document.getElementById("lineId").value=line.id;
+  document.getElementById("lineName").value=line.name;
+  document.getElementById("lineCapacity").value=line.capacity;
+  document.getElementById("lineDuration").value=line.durationMin;
+  renderDaysCheckboxes(line.days||[1,2,3,4,5]);
+  document.getElementById("lineStops").value=(line.stops||[]).join(", ");
+  renderWindowsList(line.serviceWindows||[]);
+  renderVehiclesList(line.vehicles||[]);
+  populateAssignDriverSelect(); renderAssignedDrivers(line);
+
+  document.getElementById("saveLine").onclick=()=> saveLineFromEditor(line.id);
+  document.getElementById("deleteLine").onclick=()=>{
+    if(!confirm("Supprimer cette ligne ?")) return;
+    const cfg2=getConfig().lines.filter(l=>l.id!==line.id);
+    saveConfig({lines:cfg2});
+    renderLinesList(); loadLineIntoEditor(getConfig().lines[0]?.id);
+    toast("Ligne supprimée 🗑️");
+  };
+  document.getElementById("addWindow").onclick=()=>{
+    document.getElementById("windowsList").appendChild(windowRow({start:"08:00",end:"09:00",everyMin:30}));
+  };
+  document.getElementById("addVehicle").onclick=()=>{
+    document.getElementById("vehiclesList").appendChild(vehicleRow({id:"", name:""}));
+  };
+}
+function saveLineFromEditor(prevId, silent=false){
+  const idV=document.getElementById("lineId").value.trim() || prevId;
+  const nameV=document.getElementById("lineName").value.trim() || "Sans nom";
+  const capV=parseInt(document.getElementById("lineCapacity").value||"0",10)||20;
+  const durV=parseInt(document.getElementById("lineDuration").value||"0",10)||10;
+  const daysV=collectDaysFromUI();
+  const stopsV=(document.getElementById("lineStops").value||"").split(",").map(x=>x.trim()).filter(Boolean);
+  const wins=collectWindowsFromUI();
+  const vehs=collectVehiclesFromUI();
+
+  const cfg2=getConfig();
+  const idx=cfg2.lines.findIndex(l=>l.id===prevId);
+  const assigned = (idx>=0? cfg2.lines[idx].assignedDriverIds || [] : []);
+  const newLine={ id:idV, name:nameV, capacity:capV, durationMin:durV, days:daysV.length?daysV:[1,2,3,4,5], serviceWindows:wins, stops:stopsV.length?stopsV:["A","B"], vehicles:vehs, assignedDriverIds:assigned };
+  if(idx>=0) cfg2.lines[idx]=newLine; else cfg2.lines.push(newLine);
+  saveConfig(cfg2);
+  renderLinesList(); loadLineIntoEditor(newLine.id);
+  if(!silent) toast("Ligne enregistrée ✅");
+}
+
+/* ===== Admin : Chauffeurs (annuaire) ===== */
+function renderDriversList(){
+  const box=document.getElementById("driversList"); box.innerHTML="";
+  const list=readDrivers();
+  list.forEach(d=>{
+    const row=document.createElement("div"); row.className="p-2 border rounded flex items-center justify-between";
+    row.innerHTML=`<div><div class="font-medium">${d.name}</div><div class="text-xs text-gray-500">${d.id}</div></div>
+      <div class="flex items-center gap-2">
+        <button class="btn btn-outline text-sm edit">Éditer</button>
+        <button class="btn btn-outline text-sm del">Supprimer</button>
+      </div>`;
+    row.querySelector(".edit").onclick=()=>{
+      const name=prompt("Nom du chauffeur :", d.name)||d.name;
+      const id=prompt("ID du chauffeur :", d.id)||d.id;
+      d.name=name; d.id=id; writeDrivers(list); renderDriversList(); populateAssignDriverSelect(); toast("Chauffeur mis à jour ✅");
+    };
+    row.querySelector(".del").onclick=()=>{
+      if(!confirm("Supprimer ce chauffeur ?")) return;
+      const list2=list.filter(x=>x!==d); writeDrivers(list2); renderDriversList(); populateAssignDriverSelect();
+      // retirer des lignes
+      const cfg=getConfig(); cfg.lines.forEach(l=>{ l.assignedDriverIds=(l.assignedDriverIds||[]).filter(x=>x!==d.id); }); saveConfig(cfg);
+      renderLinesList(); toast("Chauffeur supprimé 🗑️");
+    };
+    box.appendChild(row);
+  });
+}
+document.getElementById("addDriver").onclick=()=>{
+  const name=prompt("Nom du chauffeur :","Nouveau chauffeur"); if(!name) return;
+  const id=prompt("ID du chauffeur :","DRV"+Math.floor(Math.random()*900+100)); if(!id) return;
+  const list=readDrivers(); list.push({id, name}); writeDrivers(list); renderDriversList(); populateAssignDriverSelect(); toast("Chauffeur ajouté ✅");
+};
+
+/* ===== Admin : Historique / Export / Sauvegarde ===== */
+document.getElementById("loadHistory").onclick=()=>{ const d=document.getElementById("adminDate").value||todayISO(); renderAdminHistory(d); };
+document.getElementById("exportCsv").onclick=()=>{
+  const d=document.getElementById("adminDate").value||todayISO();
+  const rows=readBookings().filter(b=>b.dateISO===d);
+  const header=["dateISO","time","from","to","lineId","lineName","vehicleId","vehicleName","userName","slotId","createdAt"];
+  const csv=[header.join(";")].concat(rows.map(b=>[b.dateISO,b.time,b.from,b.to,b.lineId,b.lineName,b.vehicleId||"",b.vehicleName||"",b.userName,b.slotId,b.createdAt].map(x=>String(x).replaceAll(";"," ")).join(";"))).join("\n");
+  const blob=new Blob([csv],{type:"text/csv;charset=utf-8;"}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`reservations_${d}.csv`; a.click();
+};
+function renderAdminHistory(dISO){
+  const box=document.getElementById("adminHistory");
+  const rows=readBookings().filter(b=>b.dateISO===dISO).sort((a,b)=> a.time.localeCompare(b.time));
+  if(rows.length===0){ box.textContent="Aucune réservation pour cette date."; return; }
+  box.innerHTML=`<table class="w-full text-sm"><thead><tr class="text-left border-b font-medium">
+  <th>Heure</th><th>Départ</th><th>Arrivée</th><th>Usager</th><th>Ligne</th><th>Navette</th><th>Slot</th></tr></thead>
+  <tbody>${rows.map(r=>`<tr class="border-b"><td class="py-2 font-mono">${r.time}</td><td>${r.from}</td><td>${r.to}</td><td>${r.userName}</td><td>${r.lineId}</td><td>${r.vehicleName||'-'}</td><td class="text-xs">${r.slotId}</td></tr>`).join("")}</tbody></table>`;
+}
+/* Sauvegarde JSON */
+document.getElementById("backupJson").onclick = ()=>{
+  const payload = { cfg: getConfig(), bookings: readBookings(), drivers: readDrivers(), exportedAt: new Date().toISOString() };
+  const blob = new Blob([JSON.stringify(payload,null,2)], {type:"application/json"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `navettes_backup_${todayISO()}.json`; a.click();
+};
+document.getElementById("restoreJson").addEventListener("change", (e)=>{
+  const file = e.target.files?.[0]; if(!file) return;
+  const reader = new FileReader();
+  reader.onload = ()=>{
+    try {
+      const data = JSON.parse(reader.result);
+      if(data?.cfg?.lines) localStorage.setItem(CFG_KEY, JSON.stringify(data.cfg));
+      if(Array.isArray(data?.bookings)) localStorage.setItem(LS_BOOKINGS_KEY, JSON.stringify(data.bookings));
+      if(Array.isArray(data?.drivers)) localStorage.setItem(DRIVERS_KEY, JSON.stringify(data.drivers));
+      toast("Import JSON réussi ✅");
+      renderLinesList(); loadLineIntoEditor(getConfig().lines[0]?.id);
+      renderDriversList(); populateAssignDriverSelect();
+      renderShuttles(); renderMyBookings();
+      const s=getSession(); if(s?.role==="chauffeur"||s?.role==="admin") renderDriverTrips();
+    } catch(err){ toast("Fichier invalide ❌"); }
+    e.target.value = "";
+  };
+  reader.readAsText(file);
+});
+
+/* ===== Semainier simple ===== */
+document.getElementById("loadSemainier").onclick=()=>{
+  const dISO=document.getElementById("semainierDate").value||todayISO();
+  const list=document.getElementById("semainierList");
+  const rows=readBookings().filter(b=>b.dateISO===dISO).sort((a,b)=> a.time.localeCompare(b.time));
+  if(rows.length===0){ list.innerHTML=`<div class="text-gray-500">Aucune réservation.</div>`; return; }
+  list.innerHTML=`<table class="w-full text-sm"><thead><tr class="text-left border-b font-medium"><th>Heure</th><th>Départ</th><th>Arrivée</th><th>Usager</th><th>Navette</th></tr></thead><tbody>${rows.map(x=>`<tr class="border-b"><td class="py-1">${x.time}</td><td>${x.from}</td><td>${x.to}</td><td>${x.userName||'—'}</td><td>${x.vehicleName||'-'}</td></tr>`).join("")}</tbody></table>`;
+};
+
+/* ===== INIT ===== */
+window.addEventListener("load", ()=>{
+  // init défaut si vide
+  if(!localStorage.getItem(CFG_KEY)){ localStorage.setItem(CFG_KEY, JSON.stringify(DEFAULT_CONFIG)); }
+  if(!localStorage.getItem(DRIVERS_KEY)){ localStorage.setItem(DRIVERS_KEY, JSON.stringify(DEFAULT_DRIVERS)); }
+
+  // Usager — date du jour par défaut + nav
+  setSelectedDate(todayISO());
+  document.getElementById("datePicker").addEventListener("change", (e)=> setSelectedDate(e.target.value || todayISO()));
+  document.getElementById("prevDay").onclick = ()=>{ const d=new Date(SELECTED_DATE); d.setDate(d.getDate()-1); setSelectedDate(d.toISOString().slice(0,10)); };
+  document.getElementById("nextDay").onclick = ()=>{ const d=new Date(SELECTED_DATE); d.setDate(d.getDate()+1); setSelectedDate(d.toISOString().slice(0,10)); };
+
+  renderMyBookings(); initMapSafe();
+  document.getElementById("statusFilter").onchange=renderShuttles;
+  document.getElementById("clearAll").onclick=()=>{
+    if(confirm("Effacer toutes les réservations locales ?")){
+      writeBookings([]); renderShuttles(); renderMyBookings();
+      const s=getSession(); if(s?.role==="chauffeur"||s?.role==="admin") renderDriverTrips();
+      if(s?.role==="admin"){ const d=document.getElementById("adminDate").value||todayISO(); renderAdminHistory(d); }
+    }
+  };
+
+  // Admin init
+  const d = todayISO(); document.getElementById("adminDate").value=d; renderAdminHistory(d);
+
+  // Session UI
+  applySessionUI();
+
+  // Auto-minuit (bascule au bon jour) + refresh 60s
+  function scheduleMidnightRoll() {
+    const now = new Date();
+    const nextMidnight = new Date(now); nextMidnight.setHours(24, 0, 5, 0);
+    setTimeout(() => { setSelectedDate(todayISO()); scheduleMidnightRoll(); }, Math.max(1000, nextMidnight.getTime()-now.getTime()));
+  }
+  scheduleMidnightRoll();
+  setInterval(() => { renderShuttles(); const s=getSession(); if(s?.role==="chauffeur"||s?.role==="admin") renderDriverTrips(); }, 60000);
+});
+</script>
+</body>
+</html>
